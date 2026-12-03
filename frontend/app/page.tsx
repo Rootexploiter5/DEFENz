@@ -22,9 +22,12 @@ import {
   Zap,
   CheckCircle2,
   AlertCircle,
+  Pause,
+  X,
 } from "lucide-react";
-import { useTelemetrySocket, TelemetryEvent } from "../hooks/useTelemetrySocket";
+import { useTelemetrySocket, TelemetryEvent, ProcessTree } from "../hooks/useTelemetrySocket";
 import { ThreatAlertCard } from "../components/ThreatAlertCard";
+import { ProcessGraph } from "../components/ProcessGraph";
 
 export default function DashboardPage() {
   const { events, alerts, isConnected } = useTelemetrySocket();
@@ -33,6 +36,8 @@ export default function DashboardPage() {
   const [activeTypeFilter, setActiveTypeFilter] = useState<"all" | "execve" | "connect">("all");
   const [selectedEvent, setSelectedEvent] = useState<TelemetryEvent | null>(null);
   const [trainingStatus, setTrainingStatus] = useState<string | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [lineageTree, setLineageTree] = useState<ProcessTree | null>(null);
 
   const [healthData, setHealthData] = useState<{
     status: string;
@@ -64,10 +69,37 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (!selectedEvent && events.length > 0) {
+    if (!selectedEvent && events.length > 0 && !isPaused) {
       setSelectedEvent(events[0]);
     }
-  }, [events, selectedEvent]);
+  }, [events, selectedEvent, isPaused]);
+
+  useEffect(() => {
+    if (!selectedEvent) return;
+    const fetchLineage = async () => {
+      try {
+        const res = await fetch(`http://127.0.0.1:8000/api/telemetry/lineage/${selectedEvent.pid}`);
+        if (res.ok) {
+          const data = await res.json();
+          const nodes = (data.events || []).map((e: TelemetryEvent) => ({
+            pid: e.pid,
+            ppid: e.ppid || 0,
+            comm: e.comm,
+            path: e.path,
+            timestamp: e.timestamp,
+          }));
+          setLineageTree({
+            root_pid: nodes[0]?.pid || selectedEvent.pid,
+            nodes,
+            tree_text: nodes.map((n: { comm: string; pid: number }) => `${n.comm}(PID:${n.pid})`).join(" ➔ "),
+          });
+        }
+      } catch {
+        // Ignore transient errors
+      }
+    };
+    fetchLineage();
+  }, [selectedEvent]);
 
   const handleTrainBaseline = async () => {
     setTrainingStatus("Training...");
@@ -153,6 +185,11 @@ export default function DashboardPage() {
                 placeholder="Search PID or binary..."
                 className="bg-transparent text-xs text-zinc-800 placeholder-zinc-400 focus:outline-none w-32 sm:w-40"
               />
+              {filter && (
+                <button onClick={() => setFilter("")} className="text-zinc-400 hover:text-zinc-700" title="Clear search">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <button
@@ -718,6 +755,9 @@ export default function DashboardPage() {
                         <span className="text-[#f9683a]"> ➔ {selectedEvent.dest_ip}:{selectedEvent.dest_port}</span>
                       )}
                     </div>
+                    {lineageTree && (
+                      <ProcessGraph tree={lineageTree} triggerPid={selectedEvent.pid} />
+                    )}
                   </div>
                 ) : (
                   <p className="text-xs text-zinc-500">Select any event from Overview or Activity to inspect its lineage.</p>
