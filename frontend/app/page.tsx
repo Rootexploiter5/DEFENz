@@ -1,23 +1,27 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { 
-  ShieldCheck, 
+import React, { useState, useEffect, useMemo } from "react";
+import {
+  ShieldCheck,
   ShieldAlert,
-  Activity, 
-  Cpu, 
-  Network, 
-  Terminal, 
-  Radio, 
-  RefreshCw,
+  Activity,
+  Cpu,
+  Network,
+  Terminal,
   Search,
-  Zap,
-  Filter,
+  Bell,
+  HelpCircle,
+  Settings,
+  LayoutGrid,
   Layers,
-  ArrowUpRight,
-  TrendingUp,
+  GitBranch,
   SlidersHorizontal,
-  ChevronRight
+  Play,
+  RefreshCw,
+  ArrowUpRight,
+  Zap,
+  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 import { useTelemetrySocket, TelemetryEvent } from "../hooks/useTelemetrySocket";
 import { ThreatAlertCard } from "../components/ThreatAlertCard";
@@ -25,8 +29,10 @@ import { ThreatAlertCard } from "../components/ThreatAlertCard";
 export default function DashboardPage() {
   const { events, alerts, isConnected } = useTelemetrySocket();
   const [filter, setFilter] = useState("");
-  const [activeTab, setActiveTab] = useState<"all" | "execve" | "connect">("all");
+  const [activeNav, setActiveNav] = useState<"Overview" | "Activity" | "Alerts" | "Lineage">("Overview");
+  const [activeTypeFilter, setActiveTypeFilter] = useState<"all" | "execve" | "connect">("all");
   const [selectedEvent, setSelectedEvent] = useState<TelemetryEvent | null>(null);
+  const [trainingStatus, setTrainingStatus] = useState<string | null>(null);
 
   const [healthData, setHealthData] = useState<{
     status: string;
@@ -40,11 +46,10 @@ export default function DashboardPage() {
     model_loaded: false,
   });
 
-  // Poll backend health stats
   useEffect(() => {
     const fetchHealth = async () => {
       try {
-        const res = await fetch("http://localhost:8000/api/health");
+        const res = await fetch("http://127.0.0.1:8000/api/health");
         if (res.ok) {
           const data = await res.json();
           setHealthData(data);
@@ -58,336 +63,539 @@ export default function DashboardPage() {
     return () => clearInterval(interval);
   }, []);
 
-  const filteredEvents = events.filter((e) => {
-    const matchesTab = activeTab === "all" ? true : e.event_type === activeTab;
-    const matchesQuery = 
-      e.comm.toLowerCase().includes(filter.toLowerCase()) ||
-      (e.path && e.path.toLowerCase().includes(filter.toLowerCase())) ||
-      (e.dest_ip && e.dest_ip.includes(filter)) ||
-      String(e.pid).includes(filter);
-    return matchesTab && matchesQuery;
-  });
-
-  // Set default selected event for inspector
   useEffect(() => {
     if (!selectedEvent && events.length > 0) {
       setSelectedEvent(events[0]);
     }
   }, [events, selectedEvent]);
 
+  const handleTrainBaseline = async () => {
+    setTrainingStatus("Training...");
+    try {
+      const res = await fetch("http://127.0.0.1:8000/api/ml/train-baseline", { method: "POST" });
+      if (res.ok) {
+        setTrainingStatus("Model Trained");
+        setHealthData((prev) => ({ ...prev, model_loaded: true }));
+      } else {
+        const err = await res.json();
+        setTrainingStatus(err.detail || "Need 50+ events");
+      }
+    } catch {
+      setTrainingStatus("Backend offline");
+    }
+    setTimeout(() => setTrainingStatus(null), 4000);
+  };
+
+  const filteredEvents = useMemo(() => {
+    return events.filter((e) => {
+      const matchesTab = activeTypeFilter === "all" ? true : e.event_type === activeTypeFilter;
+      const matchesQuery =
+        e.comm.toLowerCase().includes(filter.toLowerCase()) ||
+        (e.path && e.path.toLowerCase().includes(filter.toLowerCase())) ||
+        (e.dest_ip && e.dest_ip.includes(filter)) ||
+        String(e.pid).includes(filter);
+      return matchesTab && matchesQuery;
+    });
+  }, [events, activeTypeFilter, filter]);
+
+  // Compute live distribution buckets for the bar chart from real events
+  const chartBuckets = useMemo(() => {
+    const labels = ["T-7", "T-6", "T-5", "T-4", "T-3", "T-2", "T-1", "Now"];
+    const buckets = labels.map((label) => ({ label, execve: 0, connect: 0 }));
+    events.forEach((ev, idx) => {
+      const bucketIdx = Math.min(7, 7 - Math.floor(idx / 12));
+      if (ev.event_type === "execve") buckets[bucketIdx].execve += 1;
+      else buckets[bucketIdx].connect += 1;
+    });
+    return buckets;
+  }, [events]);
+
+  const maxBucket = Math.max(1, ...chartBuckets.map((b) => b.execve + b.connect));
+
   return (
-    <div className="min-h-screen flex flex-col text-slate-100">
-      {/* Top Cyber Command Header */}
-      <header className="border-b border-white/[0.08] backdrop-blur-xl bg-slate-950/60 sticky top-0 z-50 px-6 py-4">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="relative">
-              <div className="p-2.5 rounded-2xl bg-gradient-to-tr from-[#00f5d4] via-[#38bdf8] to-[#8b5cf6] p-[1.5px] shadow-[0_0_25px_rgba(0,245,212,0.3)]">
-                <div className="bg-[#05070f] p-2 rounded-[14px]">
-                  <Zap className="w-5 h-5 text-[#00f5d4]" />
-                </div>
-              </div>
-              <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00f5d4] opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-[#00f5d4]"></span>
-              </span>
+    <div className="min-h-screen bg-[#f4f4f6] text-zinc-900 p-4 md:p-6">
+      <div className="max-w-[1440px] mx-auto space-y-6">
+        {/* Top Navigation Bar */}
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          {/* Brand */}
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#f9683a] to-[#ea4c1d] flex items-center justify-center text-white shadow-sm">
+              <Zap className="w-4 h-4 fill-white" />
+            </div>
+            <span className="text-lg font-bold tracking-tight text-zinc-900">DEFENx</span>
+          </div>
+
+          {/* Center Pill Tabs */}
+          <nav className="hidden md:flex items-center bg-white border border-zinc-200/80 rounded-full p-1 shadow-sm">
+            {(["Overview", "Activity", "Alerts", "Lineage"] as const).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setActiveNav(tab)}
+                className={`px-5 py-1.5 rounded-full text-xs font-medium transition-all ${
+                  activeNav === tab
+                    ? "bg-zinc-900 text-white shadow-sm"
+                    : "text-zinc-500 hover:text-zinc-900"
+                }`}
+              >
+                {tab}
+              </button>
+            ))}
+          </nav>
+
+          {/* Right Action Pills */}
+          <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-1 bg-white border border-zinc-200/80 rounded-full px-3 py-1.5 shadow-sm">
+              <Search className="w-3.5 h-3.5 text-zinc-500" />
+              <input
+                type="text"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Search PID or binary..."
+                className="bg-transparent text-xs text-zinc-800 placeholder-zinc-400 focus:outline-none w-32 sm:w-40"
+              />
             </div>
 
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-black tracking-wider uppercase gradient-text-cyan-violet">
-                  DEFENx
+            <button
+              onClick={() => setActiveNav("Alerts")}
+              className="relative w-9 h-9 rounded-full bg-white border border-zinc-200/80 flex items-center justify-center text-zinc-600 hover:text-zinc-900 shadow-sm"
+              title="AI Alerts"
+            >
+              <Bell className="w-4 h-4" />
+              {alerts.length > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#ea4c1d]" />
+              )}
+            </button>
+
+            <div className="flex items-center gap-2 bg-white border border-zinc-200/80 rounded-full pl-1.5 pr-3 py-1 shadow-sm">
+              <div className="w-7 h-7 rounded-full bg-zinc-900 text-white flex items-center justify-center text-[11px] font-bold">
+                DX
+              </div>
+              <div className="hidden sm:block text-left leading-tight">
+                <div className="text-xs font-semibold text-zinc-900">On-Device EDR</div>
+                <div className="text-[10px] text-zinc-400">
+                  {isConnected ? "Stream Online" : "Reconnecting"}
+                </div>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* Main Shell: Left Vertical Icon Rail + Bento Content */}
+        <div className="flex gap-5 items-start">
+          {/* Left Floating Icon Rail */}
+          <aside className="hidden lg:flex flex-col items-center justify-between gap-6 sticky top-6">
+            <div className="bg-white border border-zinc-200/80 rounded-full p-1.5 flex flex-col gap-2 shadow-sm">
+              <button
+                onClick={() => setActiveNav("Overview")}
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                  activeNav === "Overview" ? "bg-zinc-900 text-white" : "text-zinc-400 hover:text-zinc-900"
+                }`}
+                title="Overview"
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setActiveNav("Activity")}
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                  activeNav === "Activity" ? "bg-zinc-900 text-white" : "text-zinc-400 hover:text-zinc-900"
+                }`}
+                title="Live Telemetry"
+              >
+                <Activity className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setActiveNav("Alerts")}
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                  activeNav === "Alerts" ? "bg-zinc-900 text-white" : "text-zinc-400 hover:text-zinc-900"
+                }`}
+                title="AI Threat Alerts"
+              >
+                <ShieldAlert className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setActiveNav("Lineage")}
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                  activeNav === "Lineage" ? "bg-zinc-900 text-white" : "text-zinc-400 hover:text-zinc-900"
+                }`}
+                title="Process Inspector"
+              >
+                <GitBranch className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-white border border-zinc-200/80 rounded-full p-1.5 flex flex-col gap-2 shadow-sm">
+              <button
+                onClick={handleTrainBaseline}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-900"
+                title="Train ML Baseline"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+              <button
+                className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-900"
+                title="System Info"
+              >
+                <HelpCircle className="w-4 h-4" />
+              </button>
+            </div>
+          </aside>
+
+          {/* Main Bento Workspace */}
+          <main className="flex-1 space-y-6 min-w-0">
+            {/* Greeting Header */}
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+              <div>
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900">
+                  DEFENx Security Overview
                 </h1>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#00f5d4]/10 text-[#00f5d4] border border-[#00f5d4]/30 font-semibold tracking-wider">
-                  AI EDR v1.0
-                </span>
+                <p className="text-xs sm:text-sm text-zinc-500 mt-1">
+                  Monitor live kernel telemetry, Isolation Forest baseline, and local Ollama verdicts.
+                </p>
               </div>
-              <p className="text-[11px] text-slate-400">
-                Autonomous Behavioral Anomaly Detection & Kernel Telemetry Orchestrator
-              </p>
-            </div>
-          </div>
-
-          {/* Quick Telemetry Status Badges */}
-          <div className="flex items-center gap-3 text-xs font-mono">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl glass-panel border-emerald-500/30">
-              <span className={`w-2 h-2 rounded-full ${isConnected ? "bg-emerald-400 animate-pulse" : "bg-rose-500"}`} />
-              <span className={isConnected ? "text-emerald-300 font-semibold" : "text-rose-400 font-semibold"}>
-                {isConnected ? "KERNEL STREAM: ONLINE" : "STREAM: DISCONNECTED"}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl glass-panel border-[#8b5cf6]/30">
-              <Cpu className="w-3.5 h-3.5 text-[#8b5cf6]" />
-              <span className="text-slate-300">
-                AI MODEL: <span className="text-[#8b5cf6] font-semibold">{healthData.model_loaded ? "ACTIVE" : "LEARNING"}</span>
-              </span>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Command Dashboard Layout */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-6 space-y-6">
-        
-        {/* Metric Gradient Highlights */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1 */}
-          <div className="glass-panel-glow p-5 rounded-2xl relative overflow-hidden group">
-            <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-[#00f5d4]/10 rounded-full blur-2xl group-hover:bg-[#00f5d4]/20 transition-all" />
-            <div className="flex items-center justify-between text-slate-400 text-xs font-semibold uppercase tracking-wider">
-              <span>Telemetry Events</span>
-              <Activity className="w-4 h-4 text-[#00f5d4]" />
-            </div>
-            <div className="text-3xl font-black font-mono mt-3 text-white">
-              {healthData.events_ingested.toLocaleString()}
-            </div>
-            <div className="flex items-center gap-1 text-[11px] text-emerald-400 mt-2 font-mono">
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>Real-time SQLite storage</span>
-            </div>
-          </div>
-
-          {/* Card 2 */}
-          <div className="glass-panel p-5 rounded-2xl relative overflow-hidden group border-[#8b5cf6]/20">
-            <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-[#8b5cf6]/10 rounded-full blur-2xl group-hover:bg-[#8b5cf6]/20 transition-all" />
-            <div className="flex items-center justify-between text-slate-400 text-xs font-semibold uppercase tracking-wider">
-              <span>ML Statistical Deviations</span>
-              <ShieldAlert className="w-4 h-4 text-[#8b5cf6]" />
-            </div>
-            <div className="text-3xl font-black font-mono mt-3 text-[#8b5cf6]">
-              {healthData.anomalies_detected}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-2 font-mono">
-              &gt;95th percentile Isolation Forest
-            </div>
-          </div>
-
-          {/* Card 3 */}
-          <div className="glass-panel p-5 rounded-2xl relative overflow-hidden group border-rose-500/20">
-            <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-rose-500/10 rounded-full blur-2xl group-hover:bg-rose-500/20 transition-all" />
-            <div className="flex items-center justify-between text-slate-400 text-xs font-semibold uppercase tracking-wider">
-              <span>Verified AI Alerts</span>
-              <Zap className="w-4 h-4 text-rose-400" />
-            </div>
-            <div className="text-3xl font-black font-mono mt-3 text-rose-400">
-              {alerts.length}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-2 font-mono">
-              Ollama forensic verdicts
-            </div>
-          </div>
-
-          {/* Card 4 */}
-          <div className="glass-panel p-5 rounded-2xl relative overflow-hidden group border-cyan-500/20">
-            <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-cyan-500/10 rounded-full blur-2xl group-hover:bg-cyan-500/20 transition-all" />
-            <div className="flex items-center justify-between text-slate-400 text-xs font-semibold uppercase tracking-wider">
-              <span>Memory Sliding Buffer</span>
-              <Network className="w-4 h-4 text-cyan-400" />
-            </div>
-            <div className="text-3xl font-black font-mono mt-3 text-cyan-300">
-              {events.length}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-2 font-mono">
-              Active streaming events
-            </div>
-          </div>
-        </div>
-
-        {/* 2-Column Responsive Workspace Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-
-          {/* Left Column (7 cols): AI Forensic Alerts & Deep Event Inspector */}
-          <div className="lg:col-span-7 space-y-6">
-            
-            {/* AI Forensic Alerts Section */}
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-                  <h2 className="text-sm font-bold uppercase tracking-wider text-slate-200">
-                    AI Forensic Threat Alerts ({alerts.length})
-                  </h2>
-                </div>
-                <span className="text-xs font-mono text-slate-400">
-                  Ollama Reasoning
+              {trainingStatus && (
+                <span className="text-xs font-medium px-3 py-1 rounded-full bg-zinc-900 text-white">
+                  {trainingStatus}
                 </span>
-              </div>
-
-              {alerts.length === 0 ? (
-                <div className="glass-panel p-8 rounded-2xl text-center border-dashed border-white/10">
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center mx-auto mb-3 text-emerald-400">
-                    <ShieldCheck className="w-6 h-6" />
-                  </div>
-                  <h3 className="font-semibold text-slate-200 text-sm">System Running Cleanly</h3>
-                  <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
-                    No active behavioral threats or reverse shells detected. Telemetry is adhering to baseline execution patterns.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {alerts.map((alert) => (
-                    <ThreatAlertCard key={alert.alert_id} alert={alert} />
-                  ))}
-                </div>
               )}
             </div>
 
-            {/* Selected Process Telemetry Inspector Card */}
-            {selectedEvent && (
-              <div className="glass-panel p-5 rounded-2xl border-white/[0.08] space-y-3">
-                <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#00f5d4]">
-                    <SlidersHorizontal className="w-4 h-4" />
-                    Process Forensic Inspector
+            {/* Top 3-Column Bento Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Left Card: Total Telemetry & Quick Actions */}
+              <div className="lg:col-span-4 bento-card p-5 flex flex-col justify-between space-y-5">
+                <div>
+                  <div className="flex items-center justify-between text-xs text-zinc-500">
+                    <span className="font-medium">Total Events Logged</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-zinc-100 text-zinc-700 font-medium text-[11px]">
+                      SQLite Live
+                    </span>
                   </div>
-                  <span className="font-mono text-xs px-2.5 py-0.5 rounded-lg bg-white/5 border border-white/10 text-slate-300">
-                    PID {selectedEvent.pid}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-                  <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/5">
-                    <span className="text-[10px] text-slate-500 block">BINARY NAME</span>
-                    <span className="font-bold text-white truncate block">{selectedEvent.comm}</span>
+                  <div className="text-3xl font-bold tracking-tight text-zinc-900 mt-2 font-mono">
+                    {healthData.events_ingested.toLocaleString()}
                   </div>
-                  <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/5">
-                    <span className="text-[10px] text-slate-500 block">EVENT TYPE</span>
-                    <span className="font-bold text-[#00f5d4] uppercase">{selectedEvent.event_type}</span>
+                  <div className="flex items-center gap-1.5 mt-1 text-[11px] text-emerald-600 font-medium">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">
+                      {isConnected ? "● Live" : "○ Offline"}
+                    </span>
+                    <span className="text-zinc-400">real-time kernel stream</span>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/5">
-                    <span className="text-[10px] text-slate-500 block">PARENT PID</span>
-                    <span className="font-bold text-slate-300">{selectedEvent.ppid || "N/A"}</span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-white/[0.02] border border-white/5">
-                    <span className="text-[10px] text-slate-500 block">USER ID</span>
-                    <span className="font-bold text-slate-300">UID:{selectedEvent.uid}</span>
-                  </div>
-                </div>
 
-                <div className="p-3 rounded-xl bg-black/40 border border-white/5 font-mono text-[11px] text-slate-300 break-all">
-                  <span className="text-slate-500 select-none">$ </span>
-                  {selectedEvent.path || selectedEvent.comm}
-                  {selectedEvent.dest_ip && (
-                    <span className="text-[#00f5d4]"> ➔ {selectedEvent.dest_ip}:{selectedEvent.dest_port}</span>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Right Column (5 cols): Live Telemetry Stream with Tabs & Quick Filters */}
-          <div className="lg:col-span-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-200 flex items-center gap-2">
-                <Terminal className="w-4 h-4 text-[#00f5d4]" />
-                Live Kernel Stream
-              </h2>
-              <span className="text-[11px] font-mono text-[#00f5d4] flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#00f5d4] animate-ping" />
-                STREAMING
-              </span>
-            </div>
-
-            {/* Filter & View Mode Controls */}
-            <div className="glass-panel p-3 rounded-2xl space-y-3">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-500" />
-                <input
-                  type="text"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                  placeholder="Filter PID, process comm, or IP..."
-                  className="w-full bg-black/50 border border-white/10 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#00f5d4] transition-colors font-mono"
-                />
-              </div>
-
-              {/* Event Type Filter Tabs */}
-              <div className="flex items-center gap-1.5 p-1 rounded-xl bg-black/40 border border-white/5 text-[11px] font-mono">
-                <button
-                  onClick={() => setActiveTab("all")}
-                  className={`flex-1 py-1 rounded-lg transition-all ${
-                    activeTab === "all" ? "bg-gradient-to-r from-[#00f5d4]/20 to-[#8b5cf6]/20 text-white font-bold border border-white/15" : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  All ({events.length})
-                </button>
-                <button
-                  onClick={() => setActiveTab("execve")}
-                  className={`flex-1 py-1 rounded-lg transition-all ${
-                    activeTab === "execve" ? "bg-[#00f5d4]/20 text-[#00f5d4] font-bold border border-[#00f5d4]/30" : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  Execve
-                </button>
-                <button
-                  onClick={() => setActiveTab("connect")}
-                  className={`flex-1 py-1 rounded-lg transition-all ${
-                    activeTab === "connect" ? "bg-[#8b5cf6]/20 text-[#8b5cf6] font-bold border border-[#8b5cf6]/30" : "text-slate-400 hover:text-white"
-                  }`}
-                >
-                  Connect
-                </button>
-              </div>
-            </div>
-
-            {/* Stream Scroll Container */}
-            <div className="glass-panel rounded-2xl p-2.5 h-[520px] overflow-y-auto space-y-2 font-mono text-[11px]">
-              {filteredEvents.length === 0 ? (
-                <div className="text-center py-16 text-slate-500 text-xs">
-                  No telemetry events match your current filter.
-                </div>
-              ) : (
-                filteredEvents.map((ev, i) => {
-                  const isSelected = selectedEvent?.pid === ev.pid && selectedEvent?.timestamp === ev.timestamp;
-                  return (
-                    <div
-                      key={`${ev.pid}-${ev.timestamp}-${i}`}
-                      onClick={() => setSelectedEvent(ev)}
-                      className={`p-3 rounded-xl cursor-pointer transition-all border ${
-                        isSelected
-                          ? "bg-gradient-to-r from-[#00f5d4]/15 via-transparent to-[#8b5cf6]/10 border-[#00f5d4]/50 shadow-[0_0_15px_rgba(0,245,212,0.15)]"
-                          : "bg-slate-950/50 border-white/[0.04] hover:border-white/20 hover:bg-white/[0.03]"
-                      }`}
+                  {/* Action Buttons */}
+                  <div className="grid grid-cols-2 gap-2.5 mt-4">
+                    <button
+                      onClick={handleTrainBaseline}
+                      className="flex items-center justify-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium py-2.5 px-3 rounded-full transition-colors"
                     >
-                      <div className="flex items-center justify-between text-slate-400 mb-1.5">
-                        <span className="font-bold text-white flex items-center gap-1.5">
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              ev.event_type === "execve" ? "bg-[#00f5d4]" : "bg-[#8b5cf6]"
-                            }`}
-                          />
-                          {ev.comm}
-                        </span>
-                        <span className="text-[10px] text-slate-500">
-                          {new Date(ev.timestamp).toLocaleTimeString()}
-                        </span>
+                      <Play className="w-3.5 h-3.5" />
+                      Train Baseline
+                    </button>
+                    <button
+                      onClick={() => setActiveNav("Alerts")}
+                      className="flex items-center justify-center gap-1.5 bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-xs font-medium py-2.5 px-3 rounded-full transition-colors"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      View Alerts
+                    </button>
+                  </div>
+                </div>
+
+                {/* 3 Mini Status Cards (Wallets style) */}
+                <div>
+                  <div className="text-xs font-semibold text-zinc-800 mb-2.5">
+                    Sensors <span className="text-zinc-400 font-normal">| 3 Active Tiers</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="bento-card-muted p-2.5">
+                      <div className="text-[11px] font-semibold text-zinc-800">Agent</div>
+                      <div className="text-xs font-bold text-zinc-900 mt-1 font-mono">
+                        {events.length} ev
                       </div>
-
-                      <div className="text-[10px] text-slate-400 flex items-center justify-between">
-                        <span className="bg-white/5 border border-white/5 px-1.5 py-0.5 rounded text-slate-300">
-                          PID:{ev.pid}
-                        </span>
-
-                        {ev.event_type === "execve" ? (
-                          <span className="truncate max-w-[180px] text-slate-400" title={ev.path}>
-                            {ev.path}
-                          </span>
-                        ) : (
-                          <span className="text-cyan-300">
-                            {ev.dest_ip}:{ev.dest_port}
-                          </span>
-                        )}
+                      <div className={`text-[10px] mt-1 font-medium ${isConnected ? "text-emerald-600" : "text-rose-500"}`}>
+                        {isConnected ? "Active" : "Offline"}
                       </div>
                     </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
+                    <div className="bento-card-muted p-2.5">
+                      <div className="text-[11px] font-semibold text-zinc-800">ML Filter</div>
+                      <div className="text-xs font-bold text-zinc-900 mt-1 font-mono">95th %</div>
+                      <div className={`text-[10px] mt-1 font-medium ${healthData.model_loaded ? "text-emerald-600" : "text-amber-600"}`}>
+                        {healthData.model_loaded ? "Active" : "Learning"}
+                      </div>
+                    </div>
+                    <div className="bento-card-muted p-2.5">
+                      <div className="text-[11px] font-semibold text-zinc-800">Ollama</div>
+                      <div className="text-xs font-bold text-zinc-900 mt-1 font-mono">JSON</div>
+                      <div className="text-[10px] mt-1 font-medium text-emerald-600">Ready</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
 
+              {/* Middle 2x2 KPI Grid */}
+              <div className="lg:col-span-4 grid grid-cols-2 gap-4">
+                {/* Highlighted Coral/Orange Card */}
+                <div className="bento-card-accent p-5 flex flex-col justify-between">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-white/90">In-Memory Buffer</span>
+                    <div className="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center">
+                      <Activity className="w-3.5 h-3.5 text-white" />
+                    </div>
+                  </div>
+                  <div className="text-3xl font-bold font-mono my-3">{events.length}</div>
+                  <div className="text-[11px] text-white/85">Sliding window (max 100)</div>
+                </div>
+
+                {/* KPI 2 */}
+                <div className="bento-card p-5 flex flex-col justify-between">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-zinc-500">ML Deviations</span>
+                    <div className="w-7 h-7 rounded-full bg-zinc-100 flex items-center justify-center">
+                      <Cpu className="w-3.5 h-3.5 text-zinc-700" />
+                    </div>
+                  </div>
+                  <div className="text-3xl font-bold font-mono text-zinc-900 my-3">
+                    {healthData.anomalies_detected}
+                  </div>
+                  <div className="text-[11px] text-zinc-400">Isolation Forest flags</div>
+                </div>
+
+                {/* KPI 3 */}
+                <div className="bento-card p-5 flex flex-col justify-between">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-zinc-500">AI Alerts</span>
+                    <div className="w-7 h-7 rounded-full bg-zinc-100 flex items-center justify-center">
+                      <ShieldAlert className="w-3.5 h-3.5 text-zinc-700" />
+                    </div>
+                  </div>
+                  <div className="text-3xl font-bold font-mono text-zinc-900 my-3">
+                    {alerts.length}
+                  </div>
+                  <div className="text-[11px] text-emerald-600 font-medium">Ollama verified</div>
+                </div>
+
+                {/* KPI 4 */}
+                <div className="bento-card p-5 flex flex-col justify-between">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-zinc-500">Execve / Net</span>
+                    <div className="w-7 h-7 rounded-full bg-zinc-100 flex items-center justify-center">
+                      <Network className="w-3.5 h-3.5 text-zinc-700" />
+                    </div>
+                  </div>
+                  <div className="text-3xl font-bold font-mono text-zinc-900 my-3">
+                    {events.filter((e) => e.event_type === "execve").length}
+                    <span className="text-sm text-zinc-400 font-normal">
+                      /{events.filter((e) => e.event_type === "connect").length}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-400">Process vs Socket</div>
+                </div>
+              </div>
+
+              {/* Right Card: Telemetry Activity Chart */}
+              <div className="lg:col-span-4 bento-card p-5 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-sm font-bold text-zinc-900">Telemetry Distribution</h3>
+                      <p className="text-[11px] text-zinc-400">Live execve vs connect activity</p>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] font-medium">
+                      <span className="flex items-center gap-1 text-zinc-600">
+                        <span className="w-2 h-2 rounded-full bg-[#ea4c1d]" /> Execve
+                      </span>
+                      <span className="flex items-center gap-1 text-zinc-600">
+                        <span className="w-2 h-2 rounded-full bg-zinc-900" /> Connect
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-end justify-between gap-2 h-44 pt-6">
+                  {chartBuckets.map((b) => {
+                    const execHeight = Math.round((b.execve / maxBucket) * 100);
+                    const connHeight = Math.round((b.connect / maxBucket) * 100);
+                    return (
+                      <div key={b.label} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+                        <div className="w-full max-w-[26px] flex flex-col gap-1 justify-end h-full">
+                          <div
+                            style={{ height: `${Math.max(execHeight, b.execve > 0 ? 12 : 4)}%` }}
+                            className="w-full rounded-t-lg bg-gradient-to-b from-[#f9683a] to-[#ea4c1d] transition-all"
+                            title={`Execve: ${b.execve}`}
+                          />
+                          <div
+                            style={{ height: `${Math.max(connHeight, b.connect > 0 ? 12 : 4)}%` }}
+                            className="w-full rounded-b-lg bg-zinc-900 transition-all"
+                            title={`Connect: ${b.connect}`}
+                          />
+                        </div>
+                        <span className="text-[10px] text-zinc-400 font-mono">{b.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom 2-Column Bento Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Left Column: Buffer Capacity + Process Forensic Inspector + AI Alerts */}
+              <div className="lg:col-span-5 space-y-5">
+                {/* Buffer Limit Card (Monthly Spending Limit style) */}
+                <div className="bento-card p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-bold text-zinc-900">Sliding Buffer Utilization</span>
+                    <span className="text-xs font-mono text-zinc-500">{events.length} / 100</span>
+                  </div>
+                  <div className="w-full h-3 rounded-full striped-bar overflow-hidden bg-zinc-100">
+                    <div
+                      style={{ width: `${Math.min(100, events.length)}%` }}
+                      className="h-full rounded-full bg-gradient-to-r from-[#f9683a] to-[#ea4c1d] transition-all"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono">
+                    <span>{events.length} active frames</span>
+                    <span>100 max capacity</span>
+                  </div>
+                </div>
+
+                {/* Selected Process Forensic Inspector */}
+                {selectedEvent && (
+                  <div className="bento-card p-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-sm font-bold text-zinc-900">
+                        <SlidersHorizontal className="w-4 h-4 text-[#ea4c1d]" />
+                        Process Forensic Inspector
+                      </div>
+                      <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-zinc-100 text-zinc-700">
+                        PID {selectedEvent.pid}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 text-xs">
+                      <div className="bento-card-muted p-3">
+                        <div className="text-[10px] text-zinc-400 uppercase">Binary</div>
+                        <div className="font-bold text-zinc-900 truncate mt-0.5">{selectedEvent.comm}</div>
+                      </div>
+                      <div className="bento-card-muted p-3">
+                        <div className="text-[10px] text-zinc-400 uppercase">Event Type</div>
+                        <div className="font-bold text-[#ea4c1d] uppercase mt-0.5">{selectedEvent.event_type}</div>
+                      </div>
+                      <div className="bento-card-muted p-3">
+                        <div className="text-[10px] text-zinc-400 uppercase">Parent PID</div>
+                        <div className="font-mono font-semibold text-zinc-800 mt-0.5">{selectedEvent.ppid || "N/A"}</div>
+                      </div>
+                      <div className="bento-card-muted p-3">
+                        <div className="text-[10px] text-zinc-400 uppercase">User ID</div>
+                        <div className="font-mono font-semibold text-zinc-800 mt-0.5">UID {selectedEvent.uid}</div>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-zinc-900 text-zinc-100 font-mono text-[11px] break-all">
+                      <span className="text-zinc-500">$ </span>
+                      {selectedEvent.path || selectedEvent.comm}
+                      {selectedEvent.dest_ip && (
+                        <span className="text-[#f9683a]"> ➔ {selectedEvent.dest_ip}:{selectedEvent.dest_port}</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* AI Forensic Alerts */}
+                {alerts.length > 0 && (
+                  <div className="space-y-3">
+                    {alerts.map((alert) => (
+                      <ThreatAlertCard key={alert.alert_id} alert={alert} />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Right Column: Recent Kernel Activities Table */}
+              <div className="lg:col-span-7 bento-card p-5 flex flex-col">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <h2 className="text-base font-bold text-zinc-900">Recent Kernel Activities</h2>
+
+                  <div className="flex items-center gap-2">
+                    {(["all", "execve", "connect"] as const).map((t) => (
+                      <button
+                        key={t}
+                        onClick={() => setActiveTypeFilter(t)}
+                        className={`px-3 py-1 rounded-full text-xs font-medium capitalize transition-colors ${
+                          activeTypeFilter === t
+                            ? "bg-zinc-900 text-white"
+                            : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto flex-1 max-h-[520px] overflow-y-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-zinc-200 text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
+                        <th className="py-2.5 px-3">PID</th>
+                        <th className="py-2.5 px-3">Activity / Binary</th>
+                        <th className="py-2.5 px-3">Type</th>
+                        <th className="py-2.5 px-3">Status</th>
+                        <th className="py-2.5 px-3 text-right">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100 text-xs">
+                      {filteredEvents.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-12 text-center text-zinc-400">
+                            Awaiting live kernel telemetry events...
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredEvents.map((ev, i) => {
+                          const isSelected =
+                            selectedEvent?.pid === ev.pid && selectedEvent?.timestamp === ev.timestamp;
+                          return (
+                            <tr
+                              key={`${ev.pid}-${ev.timestamp}-${i}`}
+                              onClick={() => setSelectedEvent(ev)}
+                              className={`cursor-pointer transition-colors ${
+                                isSelected ? "bg-orange-50/70" : "hover:bg-zinc-50"
+                              }`}
+                            >
+                              <td className="py-3 px-3 font-mono font-medium text-zinc-700">
+                                {ev.pid}
+                              </td>
+                              <td className="py-3 px-3">
+                                <div className="font-semibold text-zinc-900">{ev.comm}</div>
+                                <div className="text-[11px] text-zinc-400 truncate max-w-[220px]">
+                                  {ev.event_type === "execve"
+                                    ? ev.path
+                                    : `${ev.dest_ip}:${ev.dest_port}`}
+                                </div>
+                              </td>
+                              <td className="py-3 px-3 font-mono text-[11px] text-zinc-600">
+                                {ev.event_type}
+                              </td>
+                              <td className="py-3 px-3">
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                  Logged
+                                </span>
+                              </td>
+                              <td className="py-3 px-3 text-right font-mono text-[11px] text-zinc-500">
+                                {new Date(ev.timestamp).toLocaleTimeString()}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </main>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

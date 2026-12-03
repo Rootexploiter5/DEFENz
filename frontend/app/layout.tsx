@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "DEFENx | On-Device Behavioral EDR Command Center",
-  description: "Next-generation privacy-first autonomous behavioral anomaly detection orchestrator",
+  title: "DEFENx | Behavioral EDR Command Center",
+  description: "Autonomous On-Device Behavioral Anomaly Detection & Incident Response",
 };
 
 export default function RootLayout({
@@ -12,11 +12,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark">
-      <body className="min-h-screen bg-[#07090e] text-slate-100 antialiased selection:bg-[#00f5d4]/30 selection:text-[#00f5d4]">
+    <html lang="en">
+      <body className="min-h-screen bg-[#f4f4f6] text-zinc-900 antialiased selection:bg-[#f25c2a]/20 selection:text-[#ea4c1d]">
         {children}
       </body>
     </html>
   );
 }
-
