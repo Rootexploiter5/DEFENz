@@ -260,6 +260,8 @@ export default function DashboardPage() {
             </div>
 
             {/* Top 3-Column Bento Grid */}
+            {activeNav === "Overview" && (
+            <>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               {/* Left Card: Total Telemetry & Quick Actions */}
               <div className="lg:col-span-4 bento-card p-5 flex flex-col justify-between space-y-5">
@@ -593,6 +595,135 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
+            </>
+            )}
+
+            {/* Activity Tab View */}
+            {activeNav === "Activity" && (
+              <div className="bento-card p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-zinc-900">Live Kernel Telemetry Stream</h2>
+                    <p className="text-xs text-zinc-500">All real-time process executions and outbound socket connections</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {(["all", "execve", "connect"] as const).map((t) => (
+                      <button
+                        key={t}
+                        onClick={() => setActiveTypeFilter(t)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium capitalize transition-colors ${
+                          activeTypeFilter === t ? "bg-zinc-900 text-white" : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-zinc-200 text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">
+                        <th className="py-2.5 px-3">PID</th>
+                        <th className="py-2.5 px-3">PPID</th>
+                        <th className="py-2.5 px-3">Binary</th>
+                        <th className="py-2.5 px-3">Path / Destination</th>
+                        <th className="py-2.5 px-3">Type</th>
+                        <th className="py-2.5 px-3 text-right">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100 text-xs">
+                      {filteredEvents.map((ev, i) => (
+                        <tr
+                          key={`${ev.pid}-${ev.timestamp}-${i}`}
+                          onClick={() => { setSelectedEvent(ev); setActiveNav("Lineage"); }}
+                          className="cursor-pointer hover:bg-zinc-50 transition-colors"
+                        >
+                          <td className="py-3 px-3 font-mono font-medium text-zinc-700">{ev.pid}</td>
+                          <td className="py-3 px-3 font-mono text-zinc-500">{ev.ppid || 0}</td>
+                          <td className="py-3 px-3 font-semibold text-zinc-900">{ev.comm}</td>
+                          <td className="py-3 px-3 text-zinc-500 truncate max-w-[300px]">
+                            {ev.event_type === "execve" ? ev.path : `${ev.dest_ip}:${ev.dest_port}`}
+                          </td>
+                          <td className="py-3 px-3 font-mono text-zinc-600">{ev.event_type}</td>
+                          <td className="py-3 px-3 text-right font-mono text-zinc-500">
+                            {new Date(ev.timestamp).toLocaleTimeString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Alerts Tab View */}
+            {activeNav === "Alerts" && (
+              <div className="space-y-4">
+                <div className="bento-card p-6 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg font-bold text-zinc-900">AI Forensic Threat Alerts ({alerts.length})</h2>
+                    <p className="text-xs text-zinc-500">Ollama-verified behavioral anomalies exceeding the 95th percentile</p>
+                  </div>
+                  <span className={`px-3 py-1 rounded-full text-xs font-medium ${healthData.model_loaded ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+                    ML Model: {healthData.model_loaded ? "Active" : "Learning"}
+                  </span>
+                </div>
+                {alerts.length === 0 ? (
+                  <div className="bento-card p-12 text-center">
+                    <ShieldCheck className="w-10 h-10 text-emerald-600 mx-auto mb-3" />
+                    <h3 className="text-sm font-bold text-zinc-900">No Active Threats Detected</h3>
+                    <p className="text-xs text-zinc-500 mt-1">
+                      All monitored processes are operating within your device&apos;s normal behavioral baseline.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {alerts.map((alert) => (
+                      <ThreatAlertCard key={alert.alert_id} alert={alert} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Lineage Tab View */}
+            {activeNav === "Lineage" && (
+              <div className="bento-card p-6 space-y-4">
+                <h2 className="text-lg font-bold text-zinc-900">Process Forensic Inspector</h2>
+                {selectedEvent ? (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                      <div className="bento-card-muted p-3">
+                        <div className="text-[10px] text-zinc-400 uppercase">Binary</div>
+                        <div className="font-bold text-zinc-900 truncate mt-0.5">{selectedEvent.comm}</div>
+                      </div>
+                      <div className="bento-card-muted p-3">
+                        <div className="text-[10px] text-zinc-400 uppercase">PID / PPID</div>
+                        <div className="font-mono font-semibold text-zinc-800 mt-0.5">{selectedEvent.pid} / {selectedEvent.ppid || 0}</div>
+                      </div>
+                      <div className="bento-card-muted p-3">
+                        <div className="text-[10px] text-zinc-400 uppercase">Event Type</div>
+                        <div className="font-bold text-[#ea4c1d] uppercase mt-0.5">{selectedEvent.event_type}</div>
+                      </div>
+                      <div className="bento-card-muted p-3">
+                        <div className="text-[10px] text-zinc-400 uppercase">User ID</div>
+                        <div className="font-mono font-semibold text-zinc-800 mt-0.5">UID {selectedEvent.uid}</div>
+                      </div>
+                    </div>
+                    <div className="p-4 rounded-2xl bg-zinc-900 text-zinc-100 font-mono text-xs break-all">
+                      <span className="text-zinc-500">$ </span>
+                      {selectedEvent.path || selectedEvent.comm}
+                      {selectedEvent.dest_ip && (
+                        <span className="text-[#f9683a]"> ➔ {selectedEvent.dest_ip}:{selectedEvent.dest_port}</span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-500">Select any event from Overview or Activity to inspect its lineage.</p>
+                )}
+              </div>
+            )}
           </main>
         </div>
       </div>
