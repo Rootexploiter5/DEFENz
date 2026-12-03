@@ -103,7 +103,7 @@ export default function DashboardPage() {
     const labels = ["T-7", "T-6", "T-5", "T-4", "T-3", "T-2", "T-1", "Now"];
     const buckets = labels.map((label) => ({ label, execve: 0, connect: 0 }));
     events.forEach((ev, idx) => {
-      const bucketIdx = Math.min(7, 7 - Math.floor(idx / 12));
+      const bucketIdx = Math.max(0, Math.min(7, 7 - Math.floor(idx / 12)));
       if (ev.event_type === "execve") buckets[bucketIdx].execve += 1;
       else buckets[bucketIdx].connect += 1;
     });
