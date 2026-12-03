@@ -1,5 +1,6 @@
 import json
 import logging
+from collections import deque
 from typing import Set
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, status
 from backend.app.models.schemas import BaseTelemetryEvent
@@ -9,6 +10,9 @@ from backend.app.ml_filter.anomaly_scorer import scorer
 
 logger = logging.getLogger("defenx.ws")
 router = APIRouter()
+
+# In-memory sliding window for rapid process/event state tracking
+RECENT_EVENT_WINDOW: deque = deque(maxlen=1000)
 
 class ConnectionManager:
     def __init__(self):
@@ -61,7 +65,8 @@ async def websocket_agent_endpoint(
                 logger.warning("Invalid event payload received: %v", parse_err)
                 continue
 
-            # 1. Asynchronously persist to SQLite time-series storage
+            # 1. Track in sliding window and persist to SQLite time-series storage
+            RECENT_EVENT_WINDOW.append(event.dict())
             await insert_event(event)
 
             # 2. Evaluate with ML Filter (Isolation Forest)

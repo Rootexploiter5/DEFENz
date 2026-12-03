@@ -84,6 +84,12 @@ def execute_remediation_action(action: str, pid: int, comm: str):
             logger.error("[Mitigation] Insufficient privilege to terminate PID %d", pid)
         except Exception as e:
             logger.error("[Mitigation] Error terminating PID %d: %v", pid, e)
+    elif action == "ISOLATE_NETWORK":
+        logger.warning(
+            "[Mitigation] Network isolation requested for anomalous PID %d (comm=%s). "
+            "Quarantine alert raised; manual/firewall rule enforcement required.",
+            pid, comm
+        )
 
 async def analyze_anomaly(event: BaseTelemetryEvent, anomaly_score: float) -> Optional[ThreatAlert]:
     """
