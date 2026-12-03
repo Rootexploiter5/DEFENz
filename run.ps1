@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 $rootDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 if (-not $rootDir) { $rootDir = (Get-Location).Path }
 
@@ -50,12 +50,14 @@ if (-not (Test-Path $pythonExe)) {
         $agentProc = Start-Process -FilePath $agentBinary `
             -ArgumentList "--backend=localhost:8000" `
             -WorkingDirectory (Join-Path $rootDir "agent") `
+            -WindowStyle Hidden `
             -PassThru
     } elseif (Test-Path $windowsAgentPy) {
         Write-Host "[*] Starting DEFENx Native Windows Telemetry Agent..." -ForegroundColor Cyan
         $agentProc = Start-Process -FilePath $pythonExe `
             -ArgumentList $windowsAgentPy `
             -WorkingDirectory $rootDir `
+            -WindowStyle Hidden `
             -PassThru
     }
 

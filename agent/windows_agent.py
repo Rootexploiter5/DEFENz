@@ -135,10 +135,10 @@ async def run_windows_agent():
                     await asyncio.sleep(1.0)
 
         except (websockets.exceptions.ConnectionClosed, ConnectionRefusedError, OSError) as conn_err:
-            logger.warning("Backend connection lost: %v. Reconnecting in 3 seconds...", conn_err)
+            logger.warning("Backend connection lost: %s. Reconnecting in 3 seconds...", conn_err)
             await asyncio.sleep(3.0)
         except Exception as e:
-            logger.error("Unexpected error in agent loop: %v", e)
+            logger.error("Unexpected error in agent loop: %s", e)
             await asyncio.sleep(3.0)
 
 if __name__ == "__main__":
